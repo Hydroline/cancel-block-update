@@ -24,9 +24,13 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Clean Gradle build
+        working-directory: neoforge
+        run: bash ./gradlew clean --no-daemon --console=plain
+
       - name: Build with Gradle
         working-directory: neoforge
-        run: bash ./gradlew clean build --no-daemon --console=plain
+        run: bash ./gradlew build --no-daemon --no-parallel --no-configuration-cache --console=plain
 
       - name: Upload mod artifact
         uses: actions/upload-artifact@v4
