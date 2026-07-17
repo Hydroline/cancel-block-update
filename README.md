@@ -1,25 +1,15 @@
-[![Modrinth](https://img.shields.io/modrinth/dt/cancel-block-update?logo=modrinth&label=&suffix=%20&style=flat&color=242629&labelColor=5ca424&logoColor=1c1c1c)](https://modrinth.com/mod/cancel-block-update)
-![Minecraft](https://img.shields.io/badge/Available%20for-MC%201.19~1.20.1-c70039)
+# cancel-block-update
 
-[![Fabric](https://cdn.discordapp.com/attachments/705864145169416313/969720133998239794/fabric_supported.png)](https://fabricmc.net/)
+基于 CBU 二改，仅用于自己服务器。禁用世界方块更新，支持限定区域。
 
-# 取消方块更新
+当前仓库只维护 Minecraft 1.21.1 NeoForge 服务端版本，正式工程位于 [`neoforge/`](neoforge)。
 
-**【警告】** 在世界生成时启用本模组的效果可能会产生大量浮空方块，如果想生成正常的世界，请提前修改游戏规则。
+## 构建
 
-取消方块更新、方块计划刻、随机刻和流体计划刻，允许无条件放置方块。
+```powershell
+Set-Location .\neoforge
+\.\gradlew.bat clean build --no-daemon --console=plain
+```
 
-用于建造特殊建筑、制作和测试特殊地图。
+构建产物位于 `neoforge/build/libs/`。该版本不依赖 Fabric、Connector 或 Forgified Fabric API，客户端无需安装 CBU。
 
-## 新增游戏规则
-
-- `cancelblockupdate:off`：为`false`时，取消所有更新；为`true`即原版；默认为`false`。
-
-- `cancelblockupdate:replace`：为`false`时，草、蕨等方块不能被直接替换；为`true`即原版；默认为`false`。
-
-## 新增指令
-
-- `/cancelblockupdate random <pos>`：触发`pos`处方块的随机刻。
-
-- `/cancelblockupdate schedule <pos>`：触发`pos`处方块的计划刻。
-  建议搭配调整方块状态的调试棒使用。

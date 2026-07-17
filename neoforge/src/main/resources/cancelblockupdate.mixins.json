@@ -1,0 +1,14 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "phoupraw.mcmod.cancelblockupdate.neoforge.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "MBlockStateBase",
+    "MFluidState",
+    "MBaseRailBlock"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

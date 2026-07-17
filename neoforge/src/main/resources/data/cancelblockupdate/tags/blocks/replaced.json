@@ -1,0 +1,8 @@
+{
+  "replace": false,
+  "values": [
+    "#minecraft:slabs",
+    "minecraft:cake",
+    "#minecraft:candles"
+  ]
+}

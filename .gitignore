@@ -1,47 +1,21 @@
-# gradle
+# Root workspace
+.DS_Store
 
-.gradle/
-build/
-out/
-classes/
+# NeoForge build outputs and local run data
+neoforge/.gradle/
+neoforge/build/
+neoforge/run/
+neoforge/out/
+neoforge/logs/
+neoforge/decompiled/
 
-# eclipse
-
-*.launch
-
-# idea
-
+# IDE files
 .idea/
 *.iml
-*.ipr
-*.iws
-
-# vscode
-
-.settings/
 .vscode/
-bin/
-.classpath
-.project
+*.launch
 
-# macos
+# OS and generated files
+Thumbs.db
+hs_err_pid*
 
-*.DS_Store
-
-# fabric
-
-run/
-src/main/generated/.cache/
-/logs/
-/lib/protostuff-api-1.7.4.jar
-/lib/protostuff-api-1.7.4-javadoc.jar
-/lib/protostuff-api-1.7.4-sources.jar
-/lib/protostuff-collectionschema-1.7.4.jar
-/lib/protostuff-collectionschema-1.7.4-javadoc.jar
-/lib/protostuff-collectionschema-1.7.4-sources.jar
-/lib/protostuff-core-1.7.4.jar
-/lib/protostuff-core-1.7.4-javadoc.jar
-/lib/protostuff-core-1.7.4-sources.jar
-/lib/protostuff-runtime-1.7.4.jar
-/lib/protostuff-runtime-1.7.4-javadoc.jar
-/lib/protostuff-runtime-1.7.4-sources.jar
