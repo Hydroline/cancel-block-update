@@ -26,7 +26,7 @@ jobs:
 
       - name: Build with Gradle
         working-directory: neoforge
-        run: ./gradlew clean build --no-daemon --console=plain
+        run: bash ./gradlew clean build --no-daemon --console=plain
 
       - name: Upload mod artifact
         uses: actions/upload-artifact@v4
