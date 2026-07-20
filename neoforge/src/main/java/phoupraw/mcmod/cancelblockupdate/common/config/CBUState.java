@@ -18,6 +18,7 @@ public final class CBUState extends SavedData {
     public static final String STORAGE_KEY = "cancelblockupdate_state";
     public static final SavedData.Factory<CBUState> TYPE = new SavedData.Factory<>(CBUState::new, CBUState::fromTag, null);
     private static final String REGIONS_KEY = "Regions";
+    private static final String EXCLUSIONS_KEY = "Exclusions";
 
     private final EnumMap<CBURule, Boolean> globalRules = new EnumMap<>(CBURule.class);
     private final Map<String, Region> regions = new LinkedHashMap<>();
@@ -88,7 +89,7 @@ public final class CBUState extends SavedData {
         }
 
         Region region = find(world, pos);
-        if (region != null) {
+        if (region != null && !region.isExcluded(pos)) {
             Boolean localValue = region.rule(rule);
             if (localValue != null) {
                 return localValue;
@@ -146,6 +147,9 @@ public final class CBUState extends SavedData {
                 return false;
             }
         }
+        if (!replacement.containsAllExclusions()) {
+            return false;
+        }
         regions.put(name, replacement);
         setDirty();
         return true;
@@ -161,6 +165,24 @@ public final class CBUState extends SavedData {
         return true;
     }
 
+    public boolean addExclusion(String regionName, Region.Exclusion exclusion) {
+        Region region = regions.get(regionName);
+        if (region == null || !region.addExclusion(exclusion)) {
+            return false;
+        }
+        setDirty();
+        return true;
+    }
+
+    public boolean removeExclusion(String regionName, String exclusionName) {
+        Region region = regions.get(regionName);
+        if (region == null || !region.removeExclusion(exclusionName)) {
+            return false;
+        }
+        setDirty();
+        return true;
+    }
+
     public static final class Region {
         private final String name;
         private final String dimension;
@@ -171,6 +193,7 @@ public final class CBUState extends SavedData {
         private final int maxY;
         private final int maxZ;
         private final EnumMap<CBURule, Boolean> rules = new EnumMap<>(CBURule.class);
+        private final Map<String, Exclusion> exclusions = new LinkedHashMap<>();
 
         private Region(String name, String dimension, BlockPos first, BlockPos second, boolean freezeByDefault) {
             this.name = name;
@@ -193,6 +216,7 @@ public final class CBUState extends SavedData {
         public Region resized(BlockPos first, BlockPos second) {
             Region replacement = new Region(name, dimension, first, second, false);
             replacement.rules.putAll(rules);
+            replacement.exclusions.putAll(exclusions);
             return replacement;
         }
 
@@ -208,6 +232,15 @@ public final class CBUState extends SavedData {
                 if (tag.contains(key)) {
                     byte value = tag.getByte(key);
                     region.rules.put(rule, value < 0 ? null : value != 0);
+                }
+            }
+            ListTag exclusionList = tag.getList(EXCLUSIONS_KEY, Tag.TAG_COMPOUND);
+            for (Tag element : exclusionList) {
+                if (element instanceof CompoundTag exclusionTag) {
+                    Exclusion exclusion = Exclusion.fromTag(exclusionTag);
+                    if (exclusion != null) {
+                        region.addExclusion(exclusion);
+                    }
                 }
             }
             return region;
@@ -227,6 +260,11 @@ public final class CBUState extends SavedData {
                 Boolean value = rules.get(rule);
                 tag.putByte("Rule_" + rule.nameForCommand(), value == null ? (byte) -1 : (byte) (value ? 1 : 0));
             }
+            ListTag exclusionList = new ListTag();
+            for (Exclusion exclusion : exclusions.values()) {
+                exclusionList.add(exclusion.toTag());
+            }
+            tag.put(EXCLUSIONS_KEY, exclusionList);
             return tag;
         }
 
@@ -240,6 +278,28 @@ public final class CBUState extends SavedData {
         public int maxZ() { return maxZ; }
         public Boolean rule(CBURule rule) { return rules.get(rule); }
         public void setRule(CBURule rule, Boolean value) { rules.put(rule, value); }
+        public Collection<Exclusion> exclusions() { return Collections.unmodifiableCollection(exclusions.values()); }
+        public Exclusion exclusion(String name) { return exclusions.get(name); }
+
+        public boolean addExclusion(Exclusion exclusion) {
+            if (exclusions.containsKey(exclusion.name()) || !contains(exclusion.min()) || !contains(exclusion.max())) {
+                return false;
+            }
+            exclusions.put(exclusion.name(), exclusion);
+            return true;
+        }
+
+        public boolean removeExclusion(String name) {
+            return exclusions.remove(name) != null;
+        }
+
+        public boolean isExcluded(BlockPos pos) {
+            return exclusions.values().stream().anyMatch(exclusion -> exclusion.contains(pos));
+        }
+
+        public boolean containsAllExclusions() {
+            return exclusions.values().stream().allMatch(exclusion -> contains(exclusion.min()) && contains(exclusion.max()));
+        }
 
         public boolean contains(BlockPos pos) {
             return pos.getX() >= minX && pos.getX() <= maxX
@@ -252,6 +312,67 @@ public final class CBUState extends SavedData {
               && minX <= other.maxX && maxX >= other.minX
               && minY <= other.maxY && maxY >= other.minY
               && minZ <= other.maxZ && maxZ >= other.minZ;
+        }
+
+        public static final class Exclusion {
+            private final String name;
+            private final int minX;
+            private final int minY;
+            private final int minZ;
+            private final int maxX;
+            private final int maxY;
+            private final int maxZ;
+
+            private Exclusion(String name, BlockPos first, BlockPos second) {
+                this.name = name;
+                this.minX = Math.min(first.getX(), second.getX());
+                this.minY = Math.min(first.getY(), second.getY());
+                this.minZ = Math.min(first.getZ(), second.getZ());
+                this.maxX = Math.max(first.getX(), second.getX());
+                this.maxY = Math.max(first.getY(), second.getY());
+                this.maxZ = Math.max(first.getZ(), second.getZ());
+            }
+
+            public static Exclusion of(String name, BlockPos first, BlockPos second) {
+                return new Exclusion(name, first, second);
+            }
+
+            private static Exclusion fromTag(CompoundTag tag) {
+                if (!tag.contains("Name")) {
+                    return null;
+                }
+                return new Exclusion(tag.getString("Name"),
+                  new BlockPos(tag.getInt("MinX"), tag.getInt("MinY"), tag.getInt("MinZ")),
+                  new BlockPos(tag.getInt("MaxX"), tag.getInt("MaxY"), tag.getInt("MaxZ")));
+            }
+
+            private CompoundTag toTag() {
+                CompoundTag tag = new CompoundTag();
+                tag.putString("Name", name);
+                tag.putInt("MinX", minX);
+                tag.putInt("MinY", minY);
+                tag.putInt("MinZ", minZ);
+                tag.putInt("MaxX", maxX);
+                tag.putInt("MaxY", maxY);
+                tag.putInt("MaxZ", maxZ);
+                return tag;
+            }
+
+            public String name() { return name; }
+            public int minX() { return minX; }
+            public int minY() { return minY; }
+            public int minZ() { return minZ; }
+            public int maxX() { return maxX; }
+            public int maxY() { return maxY; }
+            public int maxZ() { return maxZ; }
+            public BlockPos min() { return new BlockPos(minX, minY, minZ); }
+            public BlockPos max() { return new BlockPos(maxX, maxY, maxZ); }
+
+            public boolean contains(BlockPos pos) {
+                return pos.getX() >= minX && pos.getX() <= maxX
+                  && pos.getY() >= minY && pos.getY() <= maxY
+                  && pos.getZ() >= minZ && pos.getZ() <= maxZ;
+            }
         }
     }
 }

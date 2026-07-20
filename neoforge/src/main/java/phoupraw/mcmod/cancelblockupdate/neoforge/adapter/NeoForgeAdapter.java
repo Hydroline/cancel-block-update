@@ -50,6 +50,7 @@ public final class NeoForgeAdapter {
     private static final Map<UUID, Integer> EDITED_POSITIONS = new LinkedHashMap<>();
     private static final ParticleOptions SELECTION_PARTICLE = new DustParticleOptions(new Vector3f(0.15f, 0.85f, 1.0f), 1.0f);
     private static final ParticleOptions REGION_PARTICLE = new DustParticleOptions(new Vector3f(1.0f, 0.55f, 0.1f), 1.0f);
+    private static final ParticleOptions EXCLUSION_PARTICLE = new DustParticleOptions(new Vector3f(1.0f, 0.15f, 0.35f), 1.0f);
 
     private static final SuggestionProvider<CommandSourceStack> GLOBAL_RULE_SUGGESTIONS = (context, builder) ->
       SharedSuggestionProvider.suggest(Arrays.stream(CBURule.values()).map(CBURule::nameForCommand), builder);
@@ -187,6 +188,7 @@ public final class NeoForgeAdapter {
             .executes(NeoForgeAdapter::showCurrentRegion)
             .then(Commands.argument("name", StringArgumentType.word()).suggests(REGION_NAME_SUGGESTIONS)
               .executes(NeoForgeAdapter::showNamedRegion)))
+          .then(exclusionCommands())
           .then(Commands.literal("set")
             .requires(source -> source.hasPermission(2))
             .then(Commands.argument("name", StringArgumentType.word()).suggests(REGION_NAME_SUGGESTIONS)
@@ -194,6 +196,28 @@ public final class NeoForgeAdapter {
                 .then(Commands.argument("value", StringArgumentType.word())
                   .suggests((context, builder) -> SharedSuggestionProvider.suggest(new String[]{"on", "off", "inherit"}, builder))
                   .executes(NeoForgeAdapter::setRegionRule)))));
+    }
+
+    private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> exclusionCommands() {
+        return Commands.literal("exclude")
+          .requires(source -> source.hasPermission(2))
+          .then(Commands.literal("add")
+            .executes(context -> addExclusion(context, null, null))
+            .then(Commands.argument("region", StringArgumentType.word()).suggests(REGION_NAME_SUGGESTIONS)
+              .executes(context -> addExclusion(context, StringArgumentType.getString(context, "region"), null))
+              .then(Commands.argument("name", StringArgumentType.word())
+                .executes(context -> addExclusion(context, StringArgumentType.getString(context, "region"), StringArgumentType.getString(context, "name"))))))
+          .then(Commands.literal("list")
+            .then(Commands.argument("region", StringArgumentType.word()).suggests(REGION_NAME_SUGGESTIONS)
+              .executes(NeoForgeAdapter::listExclusions)))
+          .then(Commands.literal("remove")
+            .then(Commands.argument("region", StringArgumentType.word()).suggests(REGION_NAME_SUGGESTIONS)
+              .then(Commands.argument("name", StringArgumentType.word())
+                .executes(NeoForgeAdapter::removeExclusion))))
+          .then(Commands.literal("show")
+            .then(Commands.argument("region", StringArgumentType.word()).suggests(REGION_NAME_SUGGESTIONS)
+              .then(Commands.argument("name", StringArgumentType.word())
+                .executes(NeoForgeAdapter::showExclusion))));
     }
 
     private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> globalCommands() {
@@ -300,6 +324,10 @@ public final class NeoForgeAdapter {
             return 0;
         }
         CBUState.Region replacement = current.resized(selection.first(), selection.second());
+        if (!replacement.containsAllExclusions()) {
+            sendError(context, "新边界必须完整包含该区域的所有例外区。");
+            return 0;
+        }
         if (!state.redefineRegion(name, replacement)) {
             sendError(context, "新边界与其他区域重叠。");
             return 0;
@@ -323,6 +351,10 @@ public final class NeoForgeAdapter {
             return;
         }
         CBUState.Region replacement = current.resized(selection.first(), selection.second());
+        if (!replacement.containsAllExclusions()) {
+            player.sendSystemMessage(errorMessage("新边界必须完整包含该区域的所有例外区，请重新设置 pos1 或 pos2。"));
+            return;
+        }
         if (!state.redefineRegion(name, replacement)) {
             player.sendSystemMessage(errorMessage("新边界与其他区域重叠，请重新设置 pos1 或 pos2。"));
             return;
@@ -432,10 +464,101 @@ public final class NeoForgeAdapter {
         return 1;
     }
 
+    private static int addExclusion(CommandContext<CommandSourceStack> context, String requestedRegionName, String requestedName) throws CommandSyntaxException {
+        ServerPlayer player = context.getSource().getPlayerOrException();
+        Selection selection = requireSelection(context, player);
+        if (selection == null) return 0;
+        CBUState state = CBUState.get(player.serverLevel());
+        CBUState.Region region = requestedRegionName == null
+          ? findParentRegion(state, selection)
+          : state.region(requestedRegionName);
+        if (region == null) {
+            sendError(context, requestedRegionName == null
+              ? "选区没有被任何一个 CBU 区域完整包含，无法自动确定父区域。"
+              : "不存在区域 " + requestedRegionName + "。");
+            return 0;
+        }
+        if (!region.dimension().equals(selection.dimension())) {
+            sendError(context, "例外区选区必须与父区域位于同一维度。");
+            return 0;
+        }
+        String regionName = region.name();
+        String name = requestedName == null ? generatedExclusionName(player, region) : requestedName;
+        if (region.exclusion(name) != null) {
+            sendError(context, "例外区名称已存在：" + name + "。");
+            return 0;
+        }
+        CBUState.Region.Exclusion exclusion = CBUState.Region.Exclusion.of(name, selection.first(), selection.second());
+        if (!region.contains(exclusion.min()) || !region.contains(exclusion.max())) {
+            sendError(context, "例外区必须完整位于父区域 " + regionName + " 内。");
+            return 0;
+        }
+        if (!state.addExclusion(regionName, exclusion)) {
+            sendError(context, "无法添加例外区。");
+            return 0;
+        }
+        clearEditing(player);
+        sendSuccess(context, "已为区域 " + regionName + " 添加例外区 " + name + "。例外区仍归属该区域，但会回退全局规则。", true);
+        showExclusion(player, region, exclusion);
+        return 1;
+    }
+
+    private static CBUState.Region findParentRegion(CBUState state, Selection selection) {
+        return state.regions().stream()
+          .filter(region -> region.dimension().equals(selection.dimension()))
+          .filter(region -> region.contains(selection.first()) && region.contains(selection.second()))
+          .findFirst()
+          .orElse(null);
+    }
+
+    private static int listExclusions(CommandContext<CommandSourceStack> context) {
+        String regionName = StringArgumentType.getString(context, "region");
+        CBUState.Region region = CBUState.get(context.getSource().getLevel()).region(regionName);
+        if (region == null) {
+            sendError(context, "不存在区域 " + regionName + "。");
+            return 0;
+        }
+        if (region.exclusions().isEmpty()) {
+            sendFeedback(context, "区域 " + regionName + " 当前没有例外区。", false);
+            return 1;
+        }
+        context.getSource().sendSuccess(() -> header("区域 " + regionName + " 的例外区", ChatFormatting.LIGHT_PURPLE), false);
+        for (CBUState.Region.Exclusion exclusion : region.exclusions()) {
+            sendFeedback(context, "- " + exclusion.name() + " " + bounds(exclusion), false);
+        }
+        return region.exclusions().size();
+    }
+
+    private static int removeExclusion(CommandContext<CommandSourceStack> context) {
+        String regionName = StringArgumentType.getString(context, "region");
+        String name = StringArgumentType.getString(context, "name");
+        if (!CBUState.get(context.getSource().getLevel()).removeExclusion(regionName, name)) {
+            sendError(context, "不存在例外区 " + name + "，或区域不存在。");
+            return 0;
+        }
+        sendSuccess(context, "已从区域 " + regionName + " 移除例外区 " + name + "。", true);
+        return 1;
+    }
+
+    private static int showExclusion(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        ServerPlayer player = context.getSource().getPlayerOrException();
+        String regionName = StringArgumentType.getString(context, "region");
+        String name = StringArgumentType.getString(context, "name");
+        CBUState.Region region = CBUState.get(player.serverLevel()).region(regionName);
+        if (region == null || region.exclusion(name) == null) {
+            sendError(context, "不存在例外区 " + name + "，或区域不存在。");
+            return 0;
+        }
+        showExclusion(player, region, region.exclusion(name));
+        sendSuccess(context, "已显示例外区 " + name + "。", false);
+        return 1;
+    }
+
     private static void sendRegionInfo(CommandContext<CommandSourceStack> context, CBUState.Region region) {
         context.getSource().sendSuccess(() -> header("CBU 区域 · " + region.name(), ChatFormatting.GOLD), false);
         context.getSource().sendSuccess(() -> message("维度: " + region.dimension(), ChatFormatting.YELLOW), false);
         context.getSource().sendSuccess(() -> message("边界: " + bounds(region), ChatFormatting.AQUA), false);
+        context.getSource().sendSuccess(() -> message("例外区: " + region.exclusions().size() + " 个（命中后回退全局规则）", ChatFormatting.LIGHT_PURPLE), false);
         for (CBURule rule : CBURule.REGION_RULES) {
             context.getSource().sendSuccess(() -> message(displayRule(rule) + ": " + display(region.rule(rule)), ChatFormatting.GREEN), false);
         }
@@ -492,7 +615,8 @@ public final class NeoForgeAdapter {
         sendFeedback(context, "2. 总开关开启后：区域的显式开启/关闭优先于全局同名规则；区域设为继承（inherit）时才使用全局规则。", false);
         sendFeedback(context, "3. 全局五项规则是区域外的默认行为。要实现“区域冻结、区域外正常”，保持总开关开启并将全局五项设为关闭。", false);
         sendFeedback(context, "4. 新建区域默认开启五项规则；用 /cbu region set <名称> <规则> <on|off|inherit> 调整。", false);
-        sendFeedback(context, "5. 查看状态：/cbu global status；查看当前位置区域：/cbu region info；查看指定区域：/cbu region info <名称>。", false);
+        sendFeedback(context, "5. 例外区仍归属父区域，但会回退全局规则。先选点，再用 /cbu region exclude add 自动识别父区域并生成名称。", false);
+        sendFeedback(context, "6. 查看状态：/cbu global status；查看当前位置区域：/cbu region info；例外区列表：/cbu region exclude list <区域>。", false);
         return 1;
     }
 
@@ -553,6 +677,11 @@ public final class NeoForgeAdapter {
           + region.maxX() + ", " + region.maxY() + ", " + region.maxZ() + ")";
     }
 
+    private static String bounds(CBUState.Region.Exclusion exclusion) {
+        return "(" + exclusion.minX() + ", " + exclusion.minY() + ", " + exclusion.minZ() + ") -> ("
+          + exclusion.maxX() + ", " + exclusion.maxY() + ", " + exclusion.maxZ() + ")";
+    }
+
     private static String generatedRegionName(ServerPlayer player, CBUState state) {
         String owner = player.getGameProfile().getName().replaceAll("[^A-Za-z0-9_]", "_");
         String prefix = "cbu_" + owner + "_" + REGION_NAME_TIME.format(Instant.now()) + "_";
@@ -560,6 +689,16 @@ public final class NeoForgeAdapter {
         do {
             name = prefix + UUID.randomUUID().toString().substring(0, 8);
         } while (state.region(name) != null);
+        return name;
+    }
+
+    private static String generatedExclusionName(ServerPlayer player, CBUState.Region region) {
+        String owner = player.getGameProfile().getName().replaceAll("[^A-Za-z0-9_]", "_");
+        String prefix = "exclude_" + owner + "_" + REGION_NAME_TIME.format(Instant.now()) + "_";
+        String name;
+        do {
+            name = prefix + UUID.randomUUID().toString().substring(0, 8);
+        } while (region.exclusion(name) != null);
         return name;
     }
 
@@ -611,6 +750,14 @@ public final class NeoForgeAdapter {
         }
         showBox(player, player.serverLevel(), new BlockPos(region.minX(), region.minY(), region.minZ()),
           new BlockPos(region.maxX(), region.maxY(), region.maxZ()), particle);
+    }
+
+    private static void showExclusion(ServerPlayer player, CBUState.Region region, CBUState.Region.Exclusion exclusion) {
+        if (!region.dimension().equals(player.serverLevel().dimension().location().toString())) {
+            player.sendSystemMessage(message("例外区位于其他维度，无法在当前维度显示。", ChatFormatting.YELLOW));
+            return;
+        }
+        showBox(player, player.serverLevel(), exclusion.min(), exclusion.max(), EXCLUSION_PARTICLE);
     }
 
     private static void showBox(ServerPlayer player, ServerLevel level, BlockPos first, BlockPos second, ParticleOptions particle) {
