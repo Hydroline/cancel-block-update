@@ -8,13 +8,11 @@ import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import phoupraw.mcmod.cancelblockupdate.common.CancelBlockUpdate;
-import phoupraw.mcmod.cancelblockupdate.common.config.CBUState;
 import phoupraw.mcmod.cancelblockupdate.neoforge.adapter.NeoForgeAdapter;
 
 @Mod(CancelBlockUpdate.MOD_ID)
 public final class CancelBlockUpdateNeoForge {
     public CancelBlockUpdateNeoForge(IEventBus modEventBus) {
-        CBUState.initializeGameRules();
         NeoForge.EVENT_BUS.register(this);
     }
 

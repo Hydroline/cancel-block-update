@@ -18,7 +18,7 @@ public final class CancelBlockUpdate {
     public static final Logger LOGGER = LogUtils.getLogger();
 
     public static boolean isEnabled(LevelReader world) {
-        return world instanceof ServerLevel serverLevel && CBUState.get(serverLevel).global(serverLevel, CBURule.MAIN);
+        return world instanceof ServerLevel serverLevel && CBUState.get(serverLevel).global(CBURule.MAIN);
     }
 
     public static boolean isNoUpdate(LevelReader world, BlockPos pos, BlockState state) {

@@ -15,17 +15,17 @@
 - 区域名称可省略：直接执行 `/cbu region create` 会自动生成 `cbu_创建者_时间_UUID` 格式的唯一名称。
 - 区域列表默认每页 8 个，可使用 `/cbu region list <page>` 翻页。
 - 编辑已有区域：执行 `/cbu region edit <name>` 会自动发木剑并加载原边界；之后直接用木剑或 `/cbu pos1`、`/cbu pos2` 修改两个点，两个点都修改后自动保存。
-- OP 全局管理：`/cbu global status`、`/cbu global set <rule> <on|off>`
+- OP 全局管理：`/cbu global status`、`/cbu global set <rule> <on|off>`；`main` 是总开关，必须为 `on` 才会按区域和全局规则裁决，不等于全局禁止更新。
+- 帮助：`/cbu help` 会说明总开关、全局默认规则和区域规则的优先级。
 - 兼容旧入口：`/cancelblockupdate ...`
 
 `/cbu wand` 会给予一把带标记的木剑。选点、创建、重定义和查看区域时，会向执行命令的玩家发送原版粒子边框；选区边框使用青色粒子，并持续显示到区域创建成功，已保存区域使用橙色粒子，不需要客户端安装 mod。
 
-旧版 gamerule 保持不变：`/gamerule cancelblockupdate:off false` 启用 CBU，设为 `true` 恢复原版更新；`/gamerule cancelblockupdate:replace false|true` 控制方块替换。区域、细分全局规则保存在世界的 SavedData 中；木剑选区和编辑会话只在服务器运行期间保存在内存中。
+所有全局和区域规则都保存在世界的 SavedData 中；不再注册或读取 CBU 专用 gamerule。木剑选区和编辑会话只在服务器运行期间保存在内存中。
 
 ## 数据位置
 
-- 区域和细分全局规则：世界存档的 `world/data/cancelblockupdate_state.dat`。
-- `cancelblockupdate:off`、`cancelblockupdate:replace`：世界的 `level.dat` gamerule 数据。
+- 全局和区域规则：世界存档的 `world/data/cancelblockupdate_state.dat`。
 - 木剑选区和编辑会话：服务器内存，重启后清空；木剑本身的标记随物品 NBT 保存在玩家数据中。
 - 当前没有 CBU 专用 `config` 文件。
 

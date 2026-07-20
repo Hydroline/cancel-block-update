@@ -141,6 +141,7 @@ public final class NeoForgeAdapter {
 
     private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> root(String name) {
         return Commands.literal(name)
+          .then(Commands.literal("help").executes(NeoForgeAdapter::help))
           .then(Commands.literal("wand").executes(NeoForgeAdapter::giveWand))
           .then(positionCommand("pos1", true))
           .then(positionCommand("pos2", false))
@@ -436,7 +437,7 @@ public final class NeoForgeAdapter {
         context.getSource().sendSuccess(() -> message("维度: " + region.dimension(), ChatFormatting.YELLOW), false);
         context.getSource().sendSuccess(() -> message("边界: " + bounds(region), ChatFormatting.AQUA), false);
         for (CBURule rule : CBURule.REGION_RULES) {
-            context.getSource().sendSuccess(() -> message(rule.nameForCommand() + ": " + display(region.rule(rule)), ChatFormatting.GREEN), false);
+            context.getSource().sendSuccess(() -> message(displayRule(rule) + ": " + display(region.rule(rule)), ChatFormatting.GREEN), false);
         }
     }
 
@@ -455,7 +456,7 @@ public final class NeoForgeAdapter {
             sendError(context, "不存在区域 " + name + "。");
             return 0;
         }
-        sendFeedback(context, "已设置 " + name + " 的 " + rule.nameForCommand() + " = " + display(value) + "。", true);
+        sendFeedback(context, "已设置 " + name + " 的 " + displayRule(rule) + " = " + display(value) + "。", true);
         return 1;
     }
 
@@ -463,8 +464,9 @@ public final class NeoForgeAdapter {
         ServerLevel level = context.getSource().getLevel();
         CBUState state = CBUState.get(level);
         sendFeedback(context, "CBU 全局配置：", false);
+        sendFeedback(context, "总开关开启后才会按区域和全局规则裁决；它不等于全局禁止更新。", false);
         for (CBURule rule : CBURule.values()) {
-            sendFeedback(context, rule.nameForCommand() + ": " + (state.global(level, rule) ? "on" : "off"), false);
+            sendFeedback(context, displayRule(rule) + ": " + display(state.global(rule)), false);
         }
         return 1;
     }
@@ -479,8 +481,18 @@ public final class NeoForgeAdapter {
             return 0;
         }
         ServerLevel level = context.getSource().getLevel();
-        CBUState.get(level).setGlobal(level, rule, value);
-        sendFeedback(context, "已设置全局 " + rule.nameForCommand() + " = " + (value ? "on" : "off") + "。", true);
+        CBUState.get(level).setGlobal(rule, value);
+        sendFeedback(context, "已设置全局 " + displayRule(rule) + " = " + display(value) + "。", true);
+        return 1;
+    }
+
+    private static int help(CommandContext<CommandSourceStack> context) {
+        sendFeedback(context, "CBU 使用说明：", false);
+        sendFeedback(context, "1. 总开关（main）必须开启；关闭时 CBU 完全不拦截更新，所有区域规则也不会生效。", false);
+        sendFeedback(context, "2. 总开关开启后：区域的显式开启/关闭优先于全局同名规则；区域设为继承（inherit）时才使用全局规则。", false);
+        sendFeedback(context, "3. 全局五项规则是区域外的默认行为。要实现“区域冻结、区域外正常”，保持总开关开启并将全局五项设为关闭。", false);
+        sendFeedback(context, "4. 新建区域默认开启五项规则；用 /cbu region set <名称> <规则> <on|off|inherit> 调整。", false);
+        sendFeedback(context, "5. 查看状态：/cbu global status；查看当前位置区域：/cbu region info；查看指定区域：/cbu region info <名称>。", false);
         return 1;
     }
 
@@ -636,7 +648,18 @@ public final class NeoForgeAdapter {
     }
 
     private static String display(Boolean value) {
-        return value == null ? "inherit" : value ? "on" : "off";
+        return value == null ? "继承（inherit）" : value ? "开启（on）" : "关闭（off）";
+    }
+
+    private static String displayRule(CBURule rule) {
+        return switch (rule) {
+            case MAIN -> "总开关（main）";
+            case NO_BLOCK_UPDATE -> "禁止方块更新（no-block-update）";
+            case NO_BLOCK_SCHEDULE -> "禁止方块计划刻（no-block-schedule）";
+            case NO_FLUID_SCHEDULE -> "禁止流体计划刻（no-fluid-schedule）";
+            case NO_PLACE_LIMIT -> "忽略放置限制（no-place-limit）";
+            case NO_REPLACE -> "禁止方块替换（no-replace）";
+        };
     }
 
     private static Boolean parseBoolean(String value) {

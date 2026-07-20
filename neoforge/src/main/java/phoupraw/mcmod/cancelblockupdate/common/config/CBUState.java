@@ -6,9 +6,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.saveddata.SavedData;
-import phoupraw.mcmod.cancelblockupdate.common.CancelBlockUpdate;
 
 import java.util.Collection;
 import java.util.Collections;
@@ -17,17 +15,9 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 public final class CBUState extends SavedData {
-    public static final String STORAGE_KEY = CancelBlockUpdate.MOD_ID + "_state";
-    public static final GameRules.Key<GameRules.BooleanValue> RULE_OFF = GameRules.register(
-      CancelBlockUpdate.MOD_ID + ":off", GameRules.Category.UPDATES, GameRules.BooleanValue.create(false));
-    public static final GameRules.Key<GameRules.BooleanValue> RULE_REPLACE = GameRules.register(
-      CancelBlockUpdate.MOD_ID + ":replace", GameRules.Category.UPDATES, GameRules.BooleanValue.create(false));
+    public static final String STORAGE_KEY = "cancelblockupdate_state";
     public static final SavedData.Factory<CBUState> TYPE = new SavedData.Factory<>(CBUState::new, CBUState::fromTag, null);
     private static final String REGIONS_KEY = "Regions";
-
-    /** Loads this class early so the gamerules are registered before worlds are created. */
-    public static void initializeGameRules() {
-    }
 
     private final EnumMap<CBURule, Boolean> globalRules = new EnumMap<>(CBURule.class);
     private final Map<String, Region> regions = new LinkedHashMap<>();
@@ -84,36 +74,16 @@ public final class CBUState extends SavedData {
         return globalRules.getOrDefault(rule, false);
     }
 
-    public boolean global(ServerLevel world, CBURule rule) {
-        if (rule == CBURule.MAIN) {
-            return !world.getGameRules().getBoolean(RULE_OFF);
-        }
-        if (rule == CBURule.NO_REPLACE) {
-            return !world.getGameRules().getBoolean(RULE_REPLACE);
-        }
-        return global(rule);
-    }
-
     public void setGlobal(CBURule rule, boolean value) {
         globalRules.put(rule, value);
         setDirty();
     }
 
-    public void setGlobal(ServerLevel world, CBURule rule, boolean value) {
-        if (rule == CBURule.MAIN) {
-            world.getGameRules().getRule(RULE_OFF).set(!value, world.getServer());
-        } else if (rule == CBURule.NO_REPLACE) {
-            world.getGameRules().getRule(RULE_REPLACE).set(!value, world.getServer());
-        } else {
-            setGlobal(rule, value);
-        }
-    }
-
     public boolean effective(ServerLevel world, BlockPos pos, CBURule rule) {
         if (rule == CBURule.MAIN) {
-            return global(world, CBURule.MAIN);
+            return global(CBURule.MAIN);
         }
-        if (!global(world, CBURule.MAIN)) {
+        if (!global(CBURule.MAIN)) {
             return false;
         }
 
